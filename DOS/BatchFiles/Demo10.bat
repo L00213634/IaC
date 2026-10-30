@@ -1,11 +1,11 @@
 :: Batch file to demonstrate redirection
-:: By: JOR
-:: Initial file: 03JAN18
+:: By: Ranjith
+:: Initial file: 30OCT26
 :: Filename: Demo10.cmd
 
 @echo off
 cls
-title JORs simple backup with logging
+title Ranjith’s simple backup with logging
 echo *******************************************
 echo This batch file will do stuff
 echo This is for demonstration purposes only.

@@ -1,6 +1,6 @@
 :: Batch file to demonstrate conditional branching 
-:: By: JOR
-:: Initial file: 03JAN18
+:: By: Ranjith
+:: Initial file: 30OCT26
 :: Filename: Demo7.bat
 
 @echo off
