@@ -1,72 +1,72 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # By: Ranjith
 # Date: 2DEC26
-# Function: Create a monthly user login/logout report on the last day of the month
+# Function: Generate a monthly user login/logout report on the last day of each month
 # Script: Users.sh
 #
-# Run as root so the report directory and files are protected from regular users:
-#   sudo /path/to/Linux/Users.sh
+# Usage:
+#   ./Users.sh          Runs only if today is the last day of the month
+#   ./Users.sh --force  Forces report generation on any day (useful for testing)
 #
-# To run automatically near the end of each month, add this to root's crontab
-# (replace the path with the absolute path to this script):
-#   59 23 28-31 * * /path/to/Linux/Users.sh
-# The script checks the date, so it only writes a report on the month's last day.
-# Reports use `last -F` or Ubuntu's compatible `wtmpdb last` command.
-# For protection against the workspace owner deleting the whole log directory,
-# keep this Linux directory under a root-owned, non-writable parent directory.
+# Recommended cron entry (run as root at 23:59 every day; script runs only on the last day):
+#   59 23 * * * /path/to/Linux/Users.sh
 
-set -Eeuo pipefail
+# Resolve the directory where this script lives (/Linux)
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+LOG_DIR="$SCRIPT_DIR/UserLogs"
 
-if [[ ${EUID} -ne 0 ]]; then
-    printf 'Error: run this script as root (for example, with sudo).\n' >&2
-    exit 1
+# Create /Linux/UserLogs if it does not already exist
+if [ ! -d "$LOG_DIR" ]
+then
+    mkdir -p "$LOG_DIR"
+    chmod 755 "$LOG_DIR"
 fi
 
-script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-log_dir="${script_dir}/UserLogs"
+# Check if today is the last day of the month (tomorrow's day will be 01)
+# Supports GNU date (Linux: -d tomorrow) and BSD date (macOS: -v+1d)
+TOMORROW=$(date -d tomorrow +%d 2>/dev/null || date -v+1d +%d 2>/dev/null)
 
-if [[ -L ${log_dir} ]]; then
-    printf 'Error: refusing to use a symbolic link as the log directory: %s\n' "${log_dir}" >&2
-    exit 1
-fi
-
-install -d -o root -g root -m 0755 "${log_dir}"
-
-today=$(date +%F)
-tomorrow=$(date -d "${today} + 1 day" +%F)
-
-if [[ ${today:0:7} == "${tomorrow:0:7}" ]]; then
-    printf 'Today is not the last day of the month; no report was generated.\n'
+if [ "$TOMORROW" != "01" ] && [ "$1" != "--force" ]
+then
+    echo "Today ($(date +"%Y-%m-%d")) is not the last day of the month. Exiting."
+    echo "Tip: Run '$0 --force' to test report generation today."
     exit 0
 fi
 
-if command -v last >/dev/null 2>&1; then
-    history_command=(last)
-elif command -v wtmpdb >/dev/null 2>&1; then
-    history_command=(wtmpdb last)
-else
-    printf 'Error: install util-linux (`last`) or Ubuntu `wtmpdb` to read login history.\n' >&2
+# Build the monthly report filename: monthyear.log (e.g., December2026.log)
+REPORT_NAME="$(date +"%B%Y").log"
+REPORT_PATH="$LOG_DIR/$REPORT_NAME"
+
+# Do not overwrite an existing read-only report
+if [ -e "$REPORT_PATH" ] && [ ! -w "$REPORT_PATH" ]
+then
+    echo "Report already exists and is read-only: $REPORT_PATH"
     exit 1
 fi
 
-month_year=$(date -d "${today}" +%B%Y)
-month_start=$(date -d "${today:0:7}-01 00:00:00" +%Y%m%d%H%M%S)
-report_end=$(date -d "${tomorrow} 00:00:00" +%Y%m%d%H%M%S)
-report_file="${log_dir}/${month_year}.log"
-temporary_file=$(mktemp "${log_dir}/.${month_year}.XXXXXX")
-trap 'rm -f -- "${temporary_file}"' EXIT
-
+# Generate the user login/logout report with date and time
 {
-    printf 'Monthly user login/logout report\n'
-    printf 'Period: %s through %s\n' "${today:0:7}-01" "${today}"
-    printf 'Generated: %s\n\n' "$(date '+%Y-%m-%d %H:%M:%S %Z')"
-    printf 'Login history (%s; includes full login and logout times):\n' "${history_command[*]}"
-    "${history_command[@]}" -F -s "${month_start}" -t "${report_end}"
-} >"${temporary_file}"
+    echo "============================================================"
+    echo "Monthly User Login/Logout Report"
+    echo "Generated on : $(date)"
+    echo "Hostname     : $(hostname)"
+    echo "============================================================"
+    echo ""
 
-chown root:root "${temporary_file}"
-chmod 0644 "${temporary_file}"
-mv -f -- "${temporary_file}" "${report_file}"
-trap - EXIT
+    # Use 'last -F' on Linux for full date/time timestamps, or 'last' if -F is unsupported
+    if last -F >/dev/null 2>&1
+    then
+        last -F
+    else
+        last
+    fi
+} > "$REPORT_PATH"
 
-printf 'Report created: %s\n' "${report_file}"
+# Make the report readable by all (444) and directory non-writable by regular users (755)
+# When executed by root (e.g., via root cron), regular users cannot edit or delete the report.
+chmod 755 "$LOG_DIR"
+chmod 444 "$REPORT_PATH"
+
+echo "Report generated successfully: $REPORT_PATH"
+ls -l "$REPORT_PATH"
+exit 0
